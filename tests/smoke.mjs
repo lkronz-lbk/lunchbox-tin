@@ -7010,6 +7010,18 @@ try {
       locs.length === (sitemap.match(/<url>/g) || []).length && ['/', '/help.html', '/ideas/', '/ideas/picky-eater-lunch-week.html', '/ideas/nut-free-school-lunch-week.html', '/ideas/lunch-coming-home-uneaten.html', '/ideas/no-sandwich-school-lunch-week.html'].every(l => locs.includes(l))
       && !locs.some(l => /^\/(app|api|admin|beta|back|thanks|on-the-list)/.test(l))
       && locs.every(l => fs.existsSync(path.join(ROOT, l.endsWith('/') ? l + 'index.html' : l))), locs);
+    /* what each ideas article tells an engine about itself is what the page says, and its dates are in order */
+    const articles = locs.filter(l => /^\/ideas\/.+\.html$/.test(l)).map(l => {
+      const src = fs.readFileSync(path.join(ROOT, l), 'utf8');
+      const block = (src.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) || [])[1];
+      const ld = block ? JSON.parse(block) : {};
+      const h1 = (src.match(/<h1>(.*?)<\/h1>/) || [])[1], desc = (src.match(/<meta name="description" content="(.*?)">/) || [])[1];
+      const listed = (sitemap.match(new RegExp(l.replace(/\./g, '\\.') + '</loc>\\s*<lastmod>([^<]*)')) || [])[1];
+      return { l, ok: ld['@type'] === 'Article' && ld.headline === h1 && ld.description === desc && ld.url === 'https://lunchsorted.app' + l
+        && /^\d{4}-\d{2}-\d{2}$/.test(ld.datePublished) && ld.datePublished <= ld.dateModified && ld.dateModified <= listed && !!(ld.publisher || {}).name };
+    });
+    check('each ideas article\'s structured data is its own heading, description and address, dated no later than the sitemap',
+      articles.length >= 4 && articles.every(a => a.ok), articles.filter(a => !a.ok).map(a => a.l));
     check('robots.txt points at the sitemap', /\nSitemap: https:\/\/lunchsorted\.app\/sitemap\.xml\n/.test(fs.readFileSync(path.join(ROOT, 'robots.txt'), 'utf8')));
   }
   {
